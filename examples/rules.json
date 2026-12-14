@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Billing goes to billing",
+    "when": { "field": "subject", "op": "contains", "value": "invoice" },
+    "then": { "tag": "billing", "assignTo": "A-2" }
+  },
+  {
+    "name": "Outage is urgent",
+    "when": { "field": "body", "op": "contains", "value": "down for everyone" },
+    "then": { "tag": "outage", "priority": "urgent" }
+  },
+  {
+    "name": "Refund requests get reviewed",
+    "when": { "field": "subject", "op": "contains", "value": "refund" },
+    "then": { "tag": "refund", "priority": "high", "status": "pending" }
+  }
+]
