@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HD-6 Support Desk</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#17202b; --muted:#667085; --line:#e3e7ee;
+          --accent:#1f6feb; --bad:#c0392b; --warn:#b7791f; --good:#1a7f4b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:14px 20px;
+           display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:19px; margin:0; }
+  header span { color:var(--muted); font-size:13px; }
+  main { display:grid; grid-template-columns:minmax(300px,420px) 1fr; gap:16px; padding:16px 20px; max-width:1280px; margin:0 auto; }
+  @media (max-width:860px){ main{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .card h2 { font-size:15px; margin:0 0 12px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:10px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .ticket { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; cursor:pointer; background:#fff; width:100%; text-align:left; font:inherit; }
+  .ticket:hover, .ticket.selected { border-color:var(--accent); }
+  .ticket .subject { font-weight:600; }
+  .meta { color:var(--muted); font-size:13px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; background:#eef2f8; margin-right:4px; }
+  .pill.urgent,.pill.high { background:#fdecea; color:var(--bad); }
+  .pill.breached { background:#fdecea; color:var(--bad); font-weight:600; }
+  .pill.atrisk { background:#fdf3e0; color:var(--warn); font-weight:600; }
+  .pill.solved,.pill.closed { background:#e7f6ee; color:var(--good); }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input,select,textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  textarea { min-height:76px; resize:vertical; }
+  button.action { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 16px; font:inherit; cursor:pointer; margin-top:12px; }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
+  .row > div { flex:1; min-width:130px; }
+  .msg { border-left:3px solid var(--line); padding:6px 12px; margin:10px 0; }
+  .msg.agent { border-color:var(--accent); }
+  .msg.note { border-color:var(--warn); background:#fffaf0; }
+  .msg .meta { margin-bottom:2px; }
+  .error { color:var(--bad); min-height:1.2em; }
+  .kb-hit { padding:8px 0; border-bottom:1px solid var(--line); }
+  .kb-hit:last-child { border-bottom:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HD-6 Support Desk</h1>
+  <span>Self-hosted inbox, knowledge base, macros and SLA tracking. Data stays in one JSON file on this machine.</span>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>Queue health</h2>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="card">
+      <h2>Inbox</h2>
+      <div class="row">
+        <div><label for="filter-status">Status</label>
+          <select id="filter-status">
+            <option value="">All</option><option>open</option><option>pending</option>
+            <option>on-hold</option><option>solved</option><option>closed</option>
+          </select></div>
+        <div><label for="filter-q">Search</label><input id="filter-q" placeholder="subject, customer, tag"></div>
+      </div>
+      <div id="tickets" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2>New ticket</h2>
+      <form id="new-ticket">
+        <label>Subject<input name="subject" required maxlength="200"></label>
+        <label>Message<textarea name="body" required></textarea></label>
+        <div class="row">
+          <div><label>Customer name<input name="requesterName" required></label></div>
+          <div><label>Customer email<input name="requesterEmail" type="email" required></label></div>
+        </div>
+        <div class="row">
+          <div><label>Priority<select name="priority">
+            <option>low</option><option selected>normal</option><option>high</option><option>urgent</option>
+          </select></label></div>
+          <div><label>Channel<select name="channel">
+            <option>web</option><option>email</option><option>chat</option><option>phone</option><option>api</option>
+          </select></label></div>
+        </div>
+        <button class="action" type="submit">Open ticket</button>
+        <p class="error" id="new-error"></p>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Knowledge base</h2>
+      <div class="row">
+        <div><input id="kb-q" placeholder="Search help articles"></div>
+        <button class="ghost" id="kb-search" type="button">Search</button>
+      </div>
+      <div id="kb-results"></div>
+    </div>
+  </section>
+  <section>
+    <div class="card" id="detail">
+      <h2>Ticket</h2>
+      <p class="meta">Pick a ticket from the inbox to read the conversation, reply, apply a macro, or change its status.</p>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+let selectedId = null;
+let macros = [];
+let agents = [];
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { 'content-type': 'application/json' },
+    ...options,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function slaPill(ticket) {
+  if (ticket.sla.first.breached || ticket.sla.resolution.breached) return '<span class="pill breached">SLA breached</span>';
+  if (ticket.sla.first.atRisk || ticket.sla.resolution.atRisk) return '<span class="pill atrisk">SLA at risk</span>';
+  return '';
+}
+
+async function loadStats() {
+  const s = await api('/api/stats');
+  const mins = (v) => v == null ? '-' : Math.round(v) + ' min';
+  $('stats').innerHTML = [
+    ['Open', s.byStatus.open], ['Pending', s.byStatus.pending],
+    ['Solved', s.byStatus.solved + s.byStatus.closed], ['Unassigned', s.unassigned],
+    ['SLA breached', s.slaBreached], ['SLA at risk', s.slaAtRisk],
+    ['Median 1st reply', mins(s.medianFirstResponseMinutes)],
+    ['CSAT', s.csatAverage == null ? '-' : s.csatAverage.toFixed(1) + ' / 5'],
+  ].map(([label, value]) => `<div class="stat"><b>${esc(value)}</b><span>${esc(label)}</span></div>`).join('');
+}
+
+async function loadTickets() {
+  const params = new URLSearchParams();
+  if ($('filter-status').value) params.set('status', $('filter-status').value);
+  if ($('filter-q').value.trim()) params.set('q', $('filter-q').value.trim());
+  const tickets = await api('/api/tickets?' + params);
+  $('tickets').innerHTML = tickets.length ? tickets.map((t) => `
+    <button type="button" class="ticket ${t.id === selectedId ? 'selected' : ''}" data-id="${esc(t.id)}">
+      <div class="subject">${esc(t.subject)}</div>
+      <div class="meta">${esc(t.id)} · ${esc(t.requester.name)} · ${esc(t.channel)} · assignee ${esc(t.assigneeId || 'none')}</div>
+      <div><span class="pill ${esc(t.status)}">${esc(t.status)}</span>
+      <span class="pill ${esc(t.priority)}">${esc(t.priority)}</span>${slaPill(t)}
+      ${t.tags.map((tag) => `<span class="pill">${esc(tag)}</span>`).join('')}</div>
+    </button>`).join('')
+    : '<p class="meta">No tickets match. Open one with the form, or start the server with --demo for sample data.</p>';
+  document.querySelectorAll('.ticket').forEach((el) =>
+    el.addEventListener('click', () => showTicket(el.dataset.id)));
+}
+
+async function showTicket(id) {
+  selectedId = id;
+  const [ticket, suggestions] = await Promise.all([
+    api('/api/tickets/' + encodeURIComponent(id)),
+    api('/api/tickets/' + encodeURIComponent(id) + '/suggest'),
+  ]);
+  $('detail').innerHTML = `
+    <h2>${esc(ticket.subject)}</h2>
+    <p class="meta">${esc(ticket.id)} · ${esc(ticket.requester.name)} &lt;${esc(ticket.requester.email)}&gt; ·
+      ${esc(ticket.channel)} · opened ${esc(new Date(ticket.createdAt).toLocaleString())}</p>
+    <p><span class="pill ${esc(ticket.status)}">${esc(ticket.status)}</span>
+       <span class="pill ${esc(ticket.priority)}">${esc(ticket.priority)}</span>${slaPill(ticket)}
+       <span class="meta">SLA clock ${esc(ticket.sla.elapsedMinutes)} min ·
+       first reply target ${esc(ticket.sla.first.targetMinutes)} min ·
+       resolution target ${esc(ticket.sla.resolution.targetMinutes)} min</span></p>
+    ${ticket.messages.map((m) => `
+      <div class="msg ${esc(m.role)}">
+        <div class="meta">${esc(m.role)} · ${esc(m.author)} · ${esc(new Date(m.at).toLocaleString())}</div>
+        <div>${esc(m.body)}</div>
+      </div>`).join('')}
+    ${suggestions.length ? `<h2 style="margin-top:18px">Suggested articles</h2>` +
+      suggestions.map((a) => `<div class="kb-hit"><b>${esc(a.title)}</b><div class="meta">${esc(a.body)}</div></div>`).join('') : ''}
+    <label>Reply<textarea id="reply-body" placeholder="Write a reply, or tick internal note"></textarea></label>
+    <div class="row">
+      <div><label>Author<input id="reply-author" value="agent"></label></div>
+      <div><label><input type="checkbox" id="reply-note" style="width:auto"> Internal note</label></div>
+    </div>
+    <div class="row">
+      <button class="action" id="send-reply" type="button">Send reply</button>
+      <div><label>Status<select id="status-select">
+        ${['open','pending','on-hold','solved','closed'].map((s) =>
+          `<option ${s === ticket.status ? 'selected' : ''}>${s}</option>`).join('')}
+      </select></label></div>
+      <button class="ghost" id="apply-status" type="button">Set status</button>
+      <div><label>Assign<select id="assign-select">
+        <option value="">Least loaded (auto)</option>
+        ${agents.map((a) => `<option value="${esc(a.id)}" ${a.id === ticket.assigneeId ? 'selected' : ''}>${esc(a.name)} (${esc(a.team)})</option>`).join('')}
+      </select></label></div>
+      <button class="ghost" id="apply-assign" type="button">Assign</button>
+    </div>
+    ${macros.length ? `<div class="row"><div><label>Macro<select id="macro-select">
+        ${macros.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}
+      </select></label></div>
+      <button class="ghost" id="apply-macro" type="button">Apply macro</button></div>` : ''}
+    <p class="error" id="detail-error"></p>`;
+
+  const act = async (fn) => {
+    try { await fn(); await refresh(); await showTicket(id); }
+    catch (err) { $('detail-error').textContent = err.message; }
+  };
+  $('send-reply').addEventListener('click', () => act(() =>
+    api(`/api/tickets/${id}/reply`, { method: 'POST', body: {
+      body: $('reply-body').value, author: $('reply-author').value,
+      role: $('reply-note').checked ? 'note' : 'agent',
+    } })));
+  $('apply-status').addEventListener('click', () => act(() =>
+    api(`/api/tickets/${id}/status`, { method: 'POST', body: { status: $('status-select').value } })));
+  $('apply-assign').addEventListener('click', () => act(() =>
+    api(`/api/tickets/${id}/assign`, { method: 'POST', body: { agentId: $('assign-select').value || null } })));
+  const macroBtn = $('apply-macro');
+  if (macroBtn) macroBtn.addEventListener('click', () => act(() =>
+    api(`/api/tickets/${id}/macro`, { method: 'POST', body: {
+      macroId: $('macro-select').value, author: $('reply-author').value,
+    } })));
+  await loadTickets();
+}
+
+async function refresh() {
+  [macros, agents] = await Promise.all([api('/api/macros'), api('/api/agents')]);
+  await loadStats();
+  await loadTickets();
+}
+
+$('filter-status').addEventListener('change', loadTickets);
+$('filter-q').addEventListener('input', loadTickets);
+$('new-ticket').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.target);
+  try {
+    const ticket = await api('/api/tickets', { method: 'POST', body: Object.fromEntries(form) });
+    event.target.reset();
+    $('new-error').textContent = '';
+    await refresh();
+    await showTicket(ticket.id);
+  } catch (err) { $('new-error').textContent = err.message; }
+});
+$('kb-search').addEventListener('click', async () => {
+  const hits = await api('/api/kb?q=' + encodeURIComponent($('kb-q').value));
+  $('kb-results').innerHTML = hits.length
+    ? hits.map((a) => `<div class="kb-hit"><b>${esc(a.title)}</b><div class="meta">${esc(a.body)}</div></div>`).join('')
+    : '<p class="meta">No articles match.</p>';
+});
+
+refresh().catch((err) => { $('tickets').innerHTML = '<p class="error">' + esc(err.message) + '</p>'; });
+</script>
+</body>
+</html>
