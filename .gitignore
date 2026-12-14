@@ -1,0 +1,4 @@
+node_modules/
+hd6-data.json
+hd6-data.json.tmp
+*.csv
